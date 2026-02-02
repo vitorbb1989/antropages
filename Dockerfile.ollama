@@ -1,0 +1,65 @@
+# Dockerfile.ollama
+FROM ollama/ollama:latest
+
+# Install curl for health checks
+RUN apt-get update && apt-get install -y curl && rm -rf /var/lib/apt/lists/*
+
+# Create startup script
+COPY <<EOF /usr/local/bin/setup-ollama.sh
+#!/bin/bash
+set -e
+
+echo "🚀 Starting Ollama server..."
+ollama serve &
+SERVER_PID=$!
+
+# Wait for server to be ready
+echo "⏳ Waiting for Ollama server to start..."
+for i in {1..30}; do
+  if curl -s http://localhost:11434/api/tags >/dev/null 2>&1; then
+    echo "✅ Ollama server is ready"
+    break
+  fi
+  echo "Attempt $i/30: Server not ready yet..."
+  sleep 2
+done
+
+# Pull models if they don't exist
+echo "📥 Checking and pulling models..."
+
+# Check and pull llama3:8b
+if ! ollama list | grep -q "llama3:8b"; then
+  echo "📥 Pulling llama3:8b (this may take a while)..."
+  ollama pull llama3:8b
+fi
+
+# Check and pull mistral:7b
+if ! ollama list | grep -q "mistral:7b"; then
+  echo "📥 Pulling mistral:7b..."
+  ollama pull mistral:7b
+fi
+
+# Check and pull phi3:mini
+if ! ollama list | grep -q "phi3:mini"; then
+  echo "📥 Pulling phi3:mini..."
+  ollama pull phi3:mini
+fi
+
+echo "✅ All models ready"
+echo "🎯 Ollama setup complete!"
+
+# Keep server running
+wait $SERVER_PID
+EOF
+
+RUN chmod +x /usr/local/bin/setup-ollama.sh
+
+# Health check
+HEALTHCHECK --interval=30s --timeout=10s --start-period=300s --retries=3 \
+  CMD curl -f http://localhost:11434/api/tags || exit 1
+
+# Expose port
+EXPOSE 11434
+
+# Start with our setup script
+CMD ["/usr/local/bin/setup-ollama.sh"]
